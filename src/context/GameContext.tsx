@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useReducer, useEffect } from 'react';
 import { GameState, CameraView, Vehicle, Level, GameStats, RankingEntry, PlayerData, GameConfig } from '../types';
-import { DEFAULT_PLAYER_DATA, DEFAULT_CONFIG, VEHICLES, LEVELS } from '../config/gameData';
+import { DEFAULT_PLAYER_DATA, DEFAULT_CONFIG } from '../config/gameData';
 
 interface GameContextState {
   gameState: GameState;

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useCallback, useState } from 'react';
+import React, { useEffect, useRef, useCallback } from 'react';
 import * as THREE from 'three';
 import { useGame } from '../context/GameContext';
 import { CameraView } from '../types';
@@ -50,8 +50,6 @@ const GameScene: React.FC = () => {
     currentLap: 1,
   });
 
-  const [needsUpdate, setNeedsUpdate] = useState(0);
-
   const cameraOffsetRef = useRef({
     chase: { x: 0, y: 8, z: -15 },
     hood: { x: 0, y: 1.5, z: 3 },
@@ -66,6 +64,12 @@ const GameScene: React.FC = () => {
   const initAudio = useCallback(() => {
     if (!audioContextRef.current) {
       audioContextRef.current = new (window.AudioContext || (window as any).webkitAudioContext)();
+    }
+  }, []);
+
+  const resumeAudio = useCallback(() => {
+    if (audioContextRef.current && audioContextRef.current.state === 'suspended') {
+      audioContextRef.current.resume();
     }
   }, []);
 
@@ -105,6 +109,8 @@ const GameScene: React.FC = () => {
 
   const playSound = useCallback((type: 'drift' | 'boost' | 'collision' | 'checkpoint') => {
     if (!audioContextRef.current) return;
+    
+    resumeAudio();
     
     const ctx = audioContextRef.current;
     const oscillator = ctx.createOscillator();
@@ -152,7 +158,7 @@ const GameScene: React.FC = () => {
         oscillator.stop(ctx.currentTime + 0.4);
         break;
     }
-  }, []);
+  }, [resumeAudio]);
 
   const createVehicle = useCallback((color: string, secondaryColor: string) => {
     const vehicleGroup = new THREE.Group();
@@ -204,6 +210,8 @@ const GameScene: React.FC = () => {
     const neon = new THREE.Mesh(neonGeometry, neonMaterial);
     neon.position.y = 0.05;
     vehicleGroup.add(neon);
+
+    vehicleGroup.rotation.y = -Math.PI / 2;
 
     return vehicleGroup;
   }, []);
@@ -338,16 +346,16 @@ const GameScene: React.FC = () => {
     const camera = cameraRef.current;
 
     if (cameraView === 'chase') {
-      const targetX = physics.position.x + Math.sin(physics.rotation) * offset.z;
+      const targetX = physics.position.x + Math.cos(physics.rotation) * offset.z;
       const targetY = physics.position.y + offset.y;
-      const targetZ = physics.position.z + Math.cos(physics.rotation) * offset.z;
+      const targetZ = physics.position.z - Math.sin(physics.rotation) * offset.z;
       
       camera.position.lerp(new THREE.Vector3(targetX, targetY, targetZ), 0.1);
       camera.lookAt(physics.position.x, physics.position.y + 1, physics.position.z);
     } else if (cameraView === 'hood') {
-      const targetX = physics.position.x - Math.sin(physics.rotation) * offset.z;
+      const targetX = physics.position.x + Math.cos(physics.rotation) * offset.z;
       const targetY = physics.position.y + offset.y;
-      const targetZ = physics.position.z - Math.cos(physics.rotation) * offset.z;
+      const targetZ = physics.position.z - Math.sin(physics.rotation) * offset.z;
       
       camera.position.set(targetX, targetY, targetZ);
       camera.rotation.y = physics.rotation;
@@ -356,15 +364,15 @@ const GameScene: React.FC = () => {
       camera.lookAt(physics.position.x, 0, physics.position.z);
     } else if (cameraView === 'side') {
       camera.position.set(
-        physics.position.x + Math.cos(physics.rotation) * offset.x,
+        physics.position.x + Math.sin(physics.rotation) * offset.x,
         physics.position.y + offset.y,
-        physics.position.z - Math.sin(physics.rotation) * offset.x
+        physics.position.z + Math.cos(physics.rotation) * offset.x
       );
       camera.lookAt(physics.position.x, physics.position.y + 1, physics.position.z);
     }
   }, []);
 
-  const updateVehiclePhysics = useCallback((deltaTime: number) => {
+  const updateVehiclePhysics = useCallback((_deltaTime: number) => {
     if (!vehicleRef.current) return false;
 
     const keys = keysRef.current;
@@ -400,12 +408,12 @@ const GameScene: React.FC = () => {
       }
     }
 
-    if (isBoostingKey && physics.boostFuel > 0 && Math.abs(physics.speed) > 5) {
+    if (isBoostingKey && physics.boostFuel > 0 && Math.abs(physics.speed) > 2) {
       physics.isBoosting = true;
       physics.boostFuel = Math.max(0, physics.boostFuel - 0.3);
     } else {
       physics.isBoosting = false;
-      if (Math.abs(physics.speed) < 5) {
+      if (Math.abs(physics.speed) < 2) {
         physics.boostFuel = Math.min(100, physics.boostFuel + 0.2);
       }
     }
@@ -416,7 +424,7 @@ const GameScene: React.FC = () => {
 
     const speedFactor = Math.abs(physics.speed) / physics.maxSpeed;
     
-    if (isDriftingKey && speedFactor > 0.3 && (isTurningLeft || isTurningRight)) {
+    if (isDriftingKey && speedFactor > 0.12 && (isTurningLeft || isTurningRight)) {
       physics.isDrifting = true;
       physics.driftAngle = Math.min(physics.driftAngle + 0.03, 0.6);
     } else {
@@ -428,7 +436,7 @@ const GameScene: React.FC = () => {
       playSound('drift');
     }
 
-    if (speedFactor > 0.05) {
+    if (speedFactor > 0.03) {
       const turnDirection = isTurningLeft ? -1 : isTurningRight ? 1 : 0;
       const driftMultiplier = physics.isDrifting ? 2.5 : 1;
       const direction = physics.speed >= 0 ? 1 : -1;
@@ -441,17 +449,17 @@ const GameScene: React.FC = () => {
     }
 
     const moveDirection = new THREE.Vector3(
-      Math.sin(physics.rotation),
+      Math.cos(physics.rotation),
       0,
-      Math.cos(physics.rotation)
+      -Math.sin(physics.rotation)
     );
 
     if (physics.isDrifting && physics.driftAngle > 0) {
       const driftTurn = isTurningLeft ? 1 : isTurningRight ? -1 : 0;
       const driftDirection = new THREE.Vector3(
-        Math.sin(physics.rotation + physics.driftAngle * driftTurn),
+        Math.cos(physics.rotation + physics.driftAngle * driftTurn),
         0,
-        Math.cos(physics.rotation + physics.driftAngle * driftTurn)
+        -Math.sin(physics.rotation + physics.driftAngle * driftTurn)
       );
       moveDirection.lerp(driftDirection, physics.driftAngle);
     }
@@ -644,7 +652,18 @@ const GameScene: React.FC = () => {
     lastTimeRef.current = performance.now();
 
     const handleKeyDown = (e: KeyboardEvent) => {
+      const gameKeys = [
+        'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
+        'KeyW', 'KeyA', 'KeyS', 'KeyD',
+        'Space', 'ShiftLeft', 'ShiftRight', 'KeyC'
+      ];
+      
+      if (gameKeys.includes(e.code)) {
+        e.preventDefault();
+      }
+      
       keysRef.current[e.code] = true;
+      resumeAudio();
       
       if (e.code === 'Escape') {
         if (state.gameState === 'playing') {
@@ -703,7 +722,7 @@ const GameScene: React.FC = () => {
         engineGainRef.current = null;
       }
     };
-  }, [animate, createEnvironment, createTrack, createVehicle, pauseGame, dispatch, state.gameState, state.config.cameraView, state.currentVehicle, initAudio]);
+  }, [animate, createEnvironment, createTrack, createVehicle, pauseGame, dispatch, state.gameState, state.config.cameraView, state.currentVehicle, initAudio, resumeAudio]);
 
   useEffect(() => {
     isPausedRef.current = state.gameState === 'paused';
